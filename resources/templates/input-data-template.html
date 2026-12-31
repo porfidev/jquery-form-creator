@@ -1,13 +1,17 @@
+<button type="button" class="btn btn-secondary btn-sm btn-back">
+  <i class="bi bi-arrow-bar-left"></i>
+  Back
+</button>
 <form name="config">
   <fieldset>
     <legend>Field Properties</legend>
-    <div class="form-group">
-      <label>Field Name *</label>
-      <input type="text" class="form-control" name="fieldname" placeholder="Field Name">
+    <div class="mb-3">
+      <label class="form-label">Field Name *</label>
+      <input type="text" class="form-control" name="fieldname" required placeholder="Field Name">
     </div>
-    <div class="form-group">
-      <label>Field Type *</label>
-      <select class="form-control" name="fieldtype">
+    <div class="mb-3">
+      <label class="form-label" for="select-field-type">Field Type *</label>
+      <select id="select-field-type" class="form-select" name="fieldtype" required>
         <option value="" selected disabled>-- select a type --</option>
         <option value="text">Text</option>
         <option value="password">Secret</option>
@@ -17,35 +21,34 @@
   <hr>
   <fieldset>
     <legend>Field Validation</legend>
-    <div class="form-group">
-      <label>Type Validation</label>
-      <select class="form-control type-validation" name="typevalidation">
+    <div class="mb-3">
+      <label class="form-label" for="select-validation-field">Type Validation</label>
+      <select id="select-validation-field" class="form-select type-validation" name="typevalidation">
         <option value="" selected>None</option>
-        <!--<option value="custom">Custom</option>-->
         <option value="email">Email</option>
         <option value="number">Number</option>
       </select>
     </div>
-    <div class="form-group regular-expresion" style="display: none">
-      <label>Regular Expresion *</label>
+    <div class="mb-3 regular-expresion" style="display: none">
+      <label class="form-label">Regular Expresion *</label>
       <input type="text" class="form-control" name="regularexpression" disabled>
     </div>
-    <div class="checkbox">
-      <label>
-        <input type="checkbox" name="required"> is required
+    <div class="form-check mb-3">
+      <label class="form-check-label">
+        <input class="form-check-input" type="checkbox" name="required"> is required
       </label>
     </div>
   </fieldset>
   <hr>
   <fieldset>
     <legend>Field Appearance</legend>
-    <div class="form-group">
-      <label>Field Label *</label>
-      <input type="text" class="form-control" name="textlabel">
+    <div class="mb-3">
+      <label class="form-label">Field Label *</label>
+      <input type="text" class="form-control" name="textlabel" required>
     </div>
-    <div class="form-group">
-      <label>Field Placeholder *</label>
-      <input type="text" class="form-control" name="textplaceholder">
+    <div class="mb-3">
+      <label class="form-label">Field Placeholder *</label>
+      <input type="text" class="form-control" name="textplaceholder" required>
     </div>
   </fieldset>
 </form>
