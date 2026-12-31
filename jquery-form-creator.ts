@@ -22,15 +22,18 @@ export interface Field {
 
 export interface Options {
   templatesFolder?: string;
-  fields?: Field[];
+  imagesFolder?: string;
+  fields?: readonly Field[];
   onAfterFormRender?: (this: FormCreator) => void;
 }
 
 export interface FormCreator {
   init(element: JQuery): void;
   openModal(): void;
+  openFieldTypeSelector(): void;
   closeModal(): void;
   getFields(): Field[];
+  setFields(fields: readonly Field[]): void;
   getElement(): JQuery | null;
   removeFieldsForm(): void;
 }
@@ -44,13 +47,14 @@ type Modal = JQuery & {
 interface FormState extends FormCreator {
   fields: Field[];
   element: JQuery;
-  divModal: Modal;
+  divModal?: Modal;
   currentFieldType: string | null;
   tempOptions: string[];
   currentFieldToEdit: Field | null;
   newComponent: boolean;
   isEdit: boolean;
   templatesFolder: string;
+  imagesFolder: string;
 }
 
 export default function register($: JQueryStatic): void {
@@ -61,6 +65,7 @@ export default function register($: JQueryStatic): void {
     const settings = $.extend(
       {
         templatesFolder: '../resources/templates/',
+        imagesFolder: '../resources/images/',
         onAfterFormRender: function () {},
       },
       options,
@@ -69,6 +74,7 @@ export default function register($: JQueryStatic): void {
     //properties
     const self = this as JQuery<TElement> & FormState;
     self.fields = [];
+    let nextFieldId = 0;
 
     self.currentFieldType = null;
     self.tempOptions = [];
@@ -79,56 +85,114 @@ export default function register($: JQueryStatic): void {
     self.newComponent = true;
     self.isEdit = false;
     self.templatesFolder = settings.templatesFolder.replace(/\/?$/, '/');
+    self.imagesFolder = settings.imagesFolder.replace(/\/?$/, '/');
+    const ready = $.Deferred<void>();
+    let loadingModal = false;
+    let fieldTemplateRequest: JQuery.jqXHR | undefined;
 
     //public methods
-
     /**
      * Inicializa el componente
      */
-    self.init = function (selfElement: JQuery) {
-      self.element = selfElement;
-      self.divModal = (self.element.find('.modal') as Modal).modal({
-        keyboard: false,
-        backdrop: 'static',
-      });
-
-      if (settings.fields !== undefined && settings.fields.length > 0) {
-        self.fields = settings.fields;
-        paintAllFieldsOnList();
+    self.init = function (element: JQuery) {
+      if (!element) {
+        throw new Error('jQuery container is required');
       }
 
+      self.element = element;
+
       _setListeners();
+      ready.resolve();
     };
 
     self.openModal = function () {
-      self.divModal.modal('show');
+      openConfigurationModal();
     };
 
+    self.openFieldTypeSelector = openFieldTypeSelector;
+
     self.closeModal = function () {
-      self.divModal.modal('hide');
+      self.divModal?.modal('hide');
     };
 
     self.getFields = function () {
       return self.fields;
     };
 
+    self.setFields = function (fields) {
+      self.fields = fields.map((field) => ({
+        ...field,
+        _id: generateTempId(),
+        form: field.form.map(({ field, value }) => ({
+          field,
+          value: Array.isArray(value) ? [...value] : value,
+        })),
+      }));
+      if (ready.state() === 'resolved') {
+        cancelChanges();
+        _renderFields();
+      }
+    };
+
+    self.setFields(settings.fields ?? []);
+
     self.getElement = function () {
       return self.element ?? null;
     };
 
     self.removeFieldsForm = function () {
-      self.divModal.find('.form-field-configure').html('');
+      self.divModal?.find('.form-field-configure').html('');
     };
 
-    function paintAllFieldsOnList() {
-      const tmp = $.map(self.fields, function (field) {
-        field._id = generateTempId();
-        return field;
+    function openConfigurationModal(prepare?: () => void) {
+      ready.done(function () {
+        loadConfigurationModal(function (modal) {
+          prepare?.();
+          modal.modal('show');
+        });
       });
-      self.fields = tmp;
-      $.each(tmp, function (_, element) {
-        updateFieldList('add', element);
-      });
+    }
+
+    function loadConfigurationModal(onReady: (modal: Modal) => void) {
+      if (self.divModal) {
+        onReady(self.divModal);
+        return;
+      }
+      if (loadingModal) return;
+
+      loadingModal = true;
+      const templateUrl = new URL(
+        self.templatesFolder + 'config-modal-template.html',
+        document.baseURI,
+      );
+      const imagesUrl = new URL(self.imagesFolder, document.baseURI);
+
+      $.get(templateUrl.href)
+        .always(() => {
+          loadingModal = false;
+        })
+        .done((result: string) => {
+          const modal = $(result).filter('.modal') as Modal;
+          modal
+            .find<HTMLImageElement>('img[data-jfc-image]')
+            .each(function () {
+              this.src = new URL(this.dataset.jfcImage!, imagesUrl).href;
+            });
+          modal.on('click.formCreator', '.save-changes', saveChanges);
+          modal.appendTo(self.element);
+          self.divModal = modal.modal({
+            keyboard: false,
+            backdrop: 'static',
+          });
+          onReady(self.divModal);
+        });
+    }
+
+    function _renderFields() {
+      const tbody = self.element.find('.field-list-table tbody');
+      tbody.children('.jfc-field-row').remove();
+      tbody.find('.alert-info').parent().show();
+      self.fields.forEach((field) => updateFieldList('add', field));
     }
 
     function removeFieldByFieldId(fieldId: number) {
@@ -146,19 +210,22 @@ export default function register($: JQueryStatic): void {
       }
     }
 
-    function addNewField() {
-      showSelectFieldType();
-      self.element.trigger('showing-type-field');
-      self.tempOptions = [];
-      self.openModal();
+    function openFieldTypeSelector() {
+      openConfigurationModal(function () {
+        resetFieldConfiguration();
+        showSelectFieldType();
+        self.element.trigger('showing-type-field');
+      });
     }
 
     function editField(id: number) {
-      self.currentFieldToEdit = getFieldconfiguration(id);
-      self.currentFieldType = self.currentFieldToEdit.type;
-      renderFieldTemplate(self.currentFieldType);
-      //showFieldConfiguration();  Este se activa al terminar el renderizado
-      self.openModal();
+      openConfigurationModal(function () {
+        self.tempOptions = [];
+        self.currentFieldToEdit = getFieldconfiguration(id);
+        if (!self.currentFieldToEdit) return;
+        self.currentFieldType = self.currentFieldToEdit.type;
+        renderFieldConfigurationTemplate(self.currentFieldType);
+      });
     }
 
     // private methods
@@ -166,22 +233,24 @@ export default function register($: JQueryStatic): void {
      * Agrega los eventos a los botones principales de agregar y guardar
      **/
     function _setListeners() {
-      if (self.newComponent) {
-        self.element.off();
-        self.element.find('.add-field-button').on('click', function (e) {
+      const addButtonSelector = '.jfc-main-actions .add-field-button';
+      self.element.off('click.formCreator', addButtonSelector);
+      self.element.on('click.formCreator', addButtonSelector, function (e) {
           e.preventDefault();
           e.stopPropagation();
-          addNewField();
+          openFieldTypeSelector();
         });
 
-        /** Acciones al mostrarse el cuadro de seleccion de tipo de campo **/
+        /** Acciones al mostrarse el cuadro de selección de tipo de campo **/
         self.element.on('showing-type-field', function () {
-          self.divModal
-            .find('.select-type-field')
-            .off('click')
-            .on('click', function () {
-              formFieldTypeSelected($(this).data('type'));
-            });
+          self.divModal?.off('click.select-type-field');
+          self.divModal?.on(
+            'click.select-type-field',
+            '.select-type-field',
+            function () {
+              renderFieldConfigurationTemplate($(this).data('type'));
+            },
+          );
         });
 
         self.element
@@ -236,8 +305,8 @@ export default function register($: JQueryStatic): void {
           }
           showFieldConfiguration();
         });
-      }
-      self.newComponent = false;
+
+
     }
 
     function _updateFields(updated: Field, current: Field) {
@@ -260,15 +329,12 @@ export default function register($: JQueryStatic): void {
           element.value.forEach(function (optval) {
             self.tempOptions.push(optval);
 
-            $('.option-table')
-              .find('tbody')
-              .append(
-                '<tr>' +
-                  '<td>' +
-                  optval +
-                  '</td>' +
-                  '<td> <button class="btn btn-danger btn-remove-option"><i class="fa fa-remove"></i> remove</button></td></tr>',
-              );
+            const row = $('<tr>');
+            row.append($('<td>').text(optval));
+            row.append(
+              '<td><button class="btn btn-danger btn-remove-option"><i class="fa fa-remove"></i> remove</button></td>',
+            );
+            self.element.find('.option-table tbody').append(row);
           });
         } else {
           $('[name="' + element.field + '"]').val(
@@ -284,10 +350,10 @@ export default function register($: JQueryStatic): void {
      * Show type field selection screen
      */
     function showSelectFieldType() {
-      self.element.find('.select-form-field-type').show();
-      self.element.find('.form-field-configure').hide();
+      self.element.find('.select-form-field-type').stop(true, true).show();
+      self.element.find('.form-field-configure').stop(true, true).empty().hide();
       self.element.find('.cancel-changes').off().on('click', cancelChanges);
-      self.element.find('.save-changes').hide().off();
+      self.divModal?.find('.save-changes').hide();
     }
 
     /**
@@ -307,72 +373,88 @@ export default function register($: JQueryStatic): void {
     }
 
     function generateTempId() {
-      return Math.floor(Math.random() * 26) + Date.now();
+      return ++nextFieldId;
     }
 
-    function cancelChanges() {
+    function resetFieldConfiguration() {
+      fieldTemplateRequest?.abort();
+      fieldTemplateRequest = undefined;
       self.tempOptions = [];
       self.currentFieldType = null;
       self.currentFieldToEdit = null;
+    }
+
+    function cancelChanges() {
+      resetFieldConfiguration();
       self.closeModal();
+    }
+
+    function collectFieldProperties(form: HTMLFormElement): FieldProperty[] {
+      const controls = $(form).find<
+        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+      >('input, select, textarea');
+
+      return $.map(controls.get(), function (control): FieldProperty | undefined {
+        if (
+          !control.name ||
+          control.name === 'new-option' ||
+          $(control).is(':disabled')
+        ) {
+          return;
+        }
+
+        return {
+          field: control.name,
+          value:
+            control instanceof HTMLInputElement && control.type === 'checkbox'
+              ? control.checked
+              : control.value,
+        };
+      });
+    }
+
+    function applyFieldRules(
+      type: string,
+      properties: FieldProperty[],
+    ): string | undefined {
+      switch (type) {
+        case 'option-list':
+        case 'check-list': {
+          const options = self.tempOptions.filter((option) => option.trim());
+          if (options.length === 0) {
+            return 'Add at least one option before saving.';
+          }
+          properties.push({ field: 'options', value: options });
+          break;
+        }
+      }
+      return undefined;
     }
 
     function saveChanges(e: JQuery.TriggeredEvent) {
       e.preventDefault();
       e.stopPropagation();
 
-      const formElements = self.element
-        .find('.form-field-configure')
-        .find<HTMLInputElement | HTMLSelectElement>('input, select');
+      const type = self.currentFieldType;
+      const form = self.divModal
+        ?.find<HTMLFormElement>('.form-field-configure form')
+        .get(0);
+      if (!type || !form) return;
 
-      const changes = $.map(formElements.get(), function (element):
-        FieldProperty | undefined {
-        if (!element.disabled) {
-          //Ignore add option field from (check-list and option-list)
-          if (element.name == 'new-option') {
-            return;
-          }
+      $(form).children('.jfc-configuration-error').remove();
+      if (!form.reportValidity()) return;
 
-          if ('checked' in element && element.type == 'checkbox') {
-            if (element.checked) {
-              return {
-                field: element.name,
-                value: true,
-              };
-            } else {
-              return {
-                field: element.name,
-                value: false,
-              };
-            }
-          }
-          return {
-            field: element.name,
-            value: element.value,
-          };
-        }
-      });
-
-      if (
-        self.currentFieldType == 'option-list' ||
-        self.currentFieldType == 'check-list'
-      ) {
-        const options = {
-          field: 'options',
-          value: self.tempOptions,
-        };
-
-        self.tempOptions = [];
-
-        changes.push(options);
+      const properties = collectFieldProperties(form);
+      const error = applyFieldRules(type, properties);
+      if (error) {
+        $('<div class="alert alert-danger jfc-configuration-error" role="alert">')
+          .text(error)
+          .prependTo(form);
+        return;
       }
 
-      if (self.currentFieldType === null) return;
-
-      const changesToSubmit: Field = {
-        form: changes,
-        type: self.currentFieldType,
-      };
+      const changesToSubmit: Field = { type, form: properties };
+      self.tempOptions = [];
 
       if (self.currentFieldToEdit != null) {
         self.element.trigger('field-updated', {
@@ -385,82 +467,64 @@ export default function register($: JQueryStatic): void {
       }
     }
 
-    function removeEmptyMessage() {
+    function _removeEmptyMessage() {
       self.element
-        .find('.field-list-table')
-        .find('tbody')
-        .find('.alert-info')
+        .find('.field-list-table tbody .alert')
         .parent()
         .hide();
     }
+
     function updateFieldList(
       update: 'add' | 'update',
       data: Field,
       id?: number,
     ) {
-      removeEmptyMessage();
+      if (self.fields.length > 0) {
+        _removeEmptyMessage();
+      }
       const tbody = self.element.find('.field-list-table').find('tbody');
 
-      if (update == 'add') {
-        ////console.warn(data);
+      const fieldId = id ?? data._id;
+      const row = $('<tr class="jfc-field-row">');
+      row.append($('<td>').text(getFieldValue('fieldname', data.form)));
+      row.append(
+        $('<td>')
+          .text(data.type)
+          .append(
+            '<br>',
+            document.createTextNode(getFieldValue('fieldtype', data.form)),
+          ),
+      );
 
-        tbody.append(
-          '<tr>' +
-            '<td>' +
-            getFieldValue('fieldname', data.form) +
-            '</td>' +
-            '<td>' +
-            data.type +
-            '<br>' +
-            getFieldValue('fieldtype', data.form) +
-            '</td>' +
-            '<td><span class="badge text-bg-info">' +
-            getFieldValue('typevalidation', data.form) +
-            '</span><br>' +
-            (getFieldValue('required', data.form) == 'true'
-              ? '<span class="badge text-bg-danger">required</span>'
-              : '') +
-            '</td>' +
-            '<td>' +
-            '   <button class="btn btn-info btn-sm edit-field" data-id="' +
-            data['_id'] +
-            '"> <i class="fa fa-pencil"></i> edit</button>' +
-            '   <button class="btn btn-outline-danger btn-sm remove-field" data-id="' +
-            data['_id'] +
-            '"> <i class="fa fa-remove"></i> remove</button>' +
-            '</td>' +
-            '</tr>',
-        );
-      } else if (update == 'update') {
-        //TODO: review this
-        const some = tbody.find('button[data-id=' + id + ']').parents('tr');
+      const validation = $('<td>').append(
+        $('<span class="badge text-bg-info">').text(
+          getFieldValue('typevalidation', data.form),
+        ),
+        '<br>',
+      );
+      if (getFieldValue('required', data.form) === 'true') {
+        validation.append('<span class="badge text-bg-danger">required</span>');
+      }
+      row.append(validation);
+      row.append(
+        $('<td>').append(
+          $('<button class="btn btn-info btn-sm edit-field">')
+            .attr('data-id', String(fieldId))
+            .html('<i class="fa fa-pencil"></i> edit'),
+          document.createTextNode(' '),
+          $('<button class="btn btn-outline-danger btn-sm remove-field">')
+            .attr('data-id', String(fieldId))
+            .html('<i class="fa fa-remove"></i> remove'),
+        ),
+      );
 
-        //TODO: editType
-        some.html(
-          '<td>' +
-            getFieldValue('fieldname', data.form) +
-            '</td>' +
-            '<td>' +
-            data.type +
-            '<br>' +
-            getFieldValue('fieldtype', data.form) +
-            '</td>' +
-            '<td><span class="badge text-bg-info">' +
-            getFieldValue('typevalidation', data.form) +
-            '</span><br>' +
-            (getFieldValue('required', data.form) == 'true'
-              ? '<span class="badge text-bg-danger">required</span>'
-              : '') +
-            '</td>' +
-            '<td>' +
-            '   <button class="btn btn-info btn-sm edit-field" data-id="' +
-            id +
-            '"> <i class="fa fa-pencil"></i> edit</button>' +
-            '   <button class="btn btn-outline-danger btn-sm remove-field" data-id="' +
-            id +
-            '"> <i class="fa fa-remove"></i> remove</button>' +
-            '</td>',
-        );
+      if (update === 'add') {
+        tbody.append(row);
+      } else {
+        tbody
+          .find('button.edit-field[data-id="' + fieldId + '"]')
+          .closest('tr')
+          .replaceWith(row);
       }
     }
 
@@ -477,27 +541,29 @@ export default function register($: JQueryStatic): void {
      * Get and render field configuration template by type, and add events
      * @param type
      */
-    function renderFieldTemplate(type: string) {
-      self.element
-        .find('.form-field-configure')
-        .load(self.templatesFolder + type + '-template.html', function () {
+    function renderFieldConfigurationTemplate(type: string) {
+      self.currentFieldType = type;
+      fieldTemplateRequest?.abort();
+      const configuration = self.element.find('.form-field-configure').empty();
+      fieldTemplateRequest = $.get(self.templatesFolder + type + '-template.html')
+        .always(() => {
+          fieldTemplateRequest = undefined;
+        })
+        .done((template: string) => {
+          configuration.html(template);
           // Special cases
-          if (type == 'input-data') {
-            self.element.find('.type-validation').on('change', function () {
-              //////console.warn($(this).val());
-              if ($(this).val() === 'custom') {
-                self.element
-                  .find('.regular-expresion')
-                  .show()
-                  .find('input')
-                  .prop('disabled', false);
-              } else {
-                self.element
-                  .find('.regular-expresion')
-                  .hide()
-                  .find('input')
-                  .prop('disabled', true);
-              }
+          if (type === 'input-data') {
+            const fieldType = configuration.find<HTMLSelectElement>('select[name="fieldtype"]');
+            const validation = configuration.find<HTMLSelectElement>('select[name="typevalidation"]');
+            const customValidation = configuration.find('.regular-expresion');
+
+            validation.on('change', function () {
+              const enabled = !this.disabled && this.value === 'custom';
+              customValidation.toggle(enabled).find('input').prop('disabled', !enabled);
+            });
+
+            fieldType.on('change', function () {
+              validation.prop('disabled', this.value === 'password').triggerHandler('change');
             });
           } else if (type == 'option-list' || type == 'check-list') {
             self.element
@@ -518,61 +584,63 @@ export default function register($: JQueryStatic): void {
                 parentTR.remove();
               });
 
-            self.element.find('.add-option').on('click', function () {
+            configuration.find('.add-option').on('click', function () {
               const currentInput = $(this)
-                .parents('tr')
+                .closest('tr')
                 .find<HTMLInputElement>('input');
-              const newOptionValue = currentInput.get(0)?.value ?? '';
-              //TODO: on save changes add a options field
-              self.tempOptions.push(newOptionValue);
-              currentInput.val('');
+              const value = currentInput.get(0)?.value.trim() ?? '';
+              if (!value) return;
 
-              $('.option-table')
-                .find('tbody')
-                .append(
-                  '<tr>' +
-                    '<td>' +
-                    newOptionValue +
-                    '</td>' +
-                    '<td> <button class="btn btn-danger btn-remove-option"><i class="fa fa-remove"></i> remove</button></td></tr>',
-                );
+              self.tempOptions.push(value);
+              currentInput.val('');
+              configuration.find('.jfc-configuration-error').remove();
+
+              const row = $('<tr>').append(
+                $('<td>').text(value),
+                $('<td>').append(
+                  $('<button type="button" class="btn btn-danger btn-remove-option">')
+                    .append(
+                      $('<i class="fa fa-remove" aria-hidden="true">'),
+                      document.createTextNode(' remove'),
+                    ),
+                ),
+              );
+              configuration.find('.option-table tbody').append(row);
             });
           } else if (type == 'text') {
             //TODO: check special situations
           } else if (type == 'button') {
             //TODO: check special situations
+            console.log('Button clicked');
           }
-          self.element
-            .find('.save-changes')
-            .show()
-            .off()
-            .on('click', saveChanges);
+          self.divModal?.find('.save-changes').show();
           self.element.find('.cancel-changes').off().on('click', cancelChanges);
 
           //WHEN DONE
           self.element.trigger('form-rendered');
+          configuration.find('select[name="fieldtype"]').triggerHandler('change');
+        });
+
+      configuration
+        .off('click.fieldConfiguration', '.btn-back')
+        .on('click.fieldConfiguration', '.btn-back', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          openFieldTypeSelector();
         });
     }
 
-    function formFieldTypeSelected(type: string) {
-      self.currentFieldType = type;
-      renderFieldTemplate(type);
-    }
-
-    // ADD plugin to each element
+    // Attach plugin
     return self.each(function () {
       const container = $(this as HTMLElement);
 
-      $.get(
-        self.templatesFolder + 'config-modal-template.html',
-        /*             function (result) {
-                  container.html(result);
+      const templateUrl = new URL(
+        self.templatesFolder + 'form-creator-template.html',
+        document.baseURI,
+      );
 
-                  //Inicializar Plugin
-                  self.init(container);
-              },*/
-      ).then((r) => {
-        container.html(r);
+      $.get(templateUrl.href).then((result: string) => {
+        container.html(result);
         self.init(container);
       });
     });

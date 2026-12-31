@@ -1,13 +1,17 @@
+<button type="button" class="btn btn-secondary btn-sm btn-back">
+  <i class="bi bi-arrow-bar-left"></i>
+  Back
+</button>
 <form name="config">
   <fieldset>
     <legend>Field Properties</legend>
     <div class="mb-3">
       <label class="form-label">Field Name *</label>
-      <input type="text" class="form-control" name="fieldname" placeholder="Field Name">
+      <input type="text" class="form-control" name="fieldname" required placeholder="Field Name">
     </div>
     <div class="mb-3">
-      <label class="form-label">Field Type *</label>
-      <select class="form-select" name="fieldtype">
+      <label class="form-label" for="select-field-type">Field Type *</label>
+      <select id="select-field-type" class="form-select" name="fieldtype" required>
         <option value="" selected disabled>-- select a type --</option>
         <option value="text">Text</option>
         <option value="password">Secret</option>
@@ -18,10 +22,9 @@
   <fieldset>
     <legend>Field Validation</legend>
     <div class="mb-3">
-      <label class="form-label">Type Validation</label>
-      <select class="form-select type-validation" name="typevalidation">
+      <label class="form-label" for="select-validation-field">Type Validation</label>
+      <select id="select-validation-field" class="form-select type-validation" name="typevalidation">
         <option value="" selected>None</option>
-        <!--<option value="custom">Custom</option>-->
         <option value="email">Email</option>
         <option value="number">Number</option>
       </select>
@@ -41,11 +44,11 @@
     <legend>Field Appearance</legend>
     <div class="mb-3">
       <label class="form-label">Field Label *</label>
-      <input type="text" class="form-control" name="textlabel">
+      <input type="text" class="form-control" name="textlabel" required>
     </div>
     <div class="mb-3">
       <label class="form-label">Field Placeholder *</label>
-      <input type="text" class="form-control" name="textplaceholder">
+      <input type="text" class="form-control" name="textplaceholder" required>
     </div>
   </fieldset>
 </form>

@@ -17,7 +17,8 @@
   },
   "files": [
     "dist",
-    "resources/templates"
+    "resources/templates",
+    "resources/images"
   ],
   "author": "Porfirio Chávez <hola@porfi.dev> (https://porfi.dev)",
   "license": "ISC",

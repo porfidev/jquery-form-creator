@@ -9,6 +9,7 @@ const server = await context({
     { in: 'scripts/browser.ts', out: 'assets/jquery-form-creator' },
     'index.html',
     'resources/templates/*.html',
+    'resources/templates/*.png',
   ],
   outbase: '.',
   outdir: '_site',
@@ -17,7 +18,7 @@ const server = await context({
   platform: 'browser',
   target: 'es2019',
   write: false,
-  loader: { '.html': 'copy' },
+  loader: { '.html': 'copy', '.png': 'copy' },
   plugins: [
     {
       name: 'live-reload',

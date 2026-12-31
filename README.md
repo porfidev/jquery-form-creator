@@ -10,23 +10,45 @@ Carga el CSS de Bootstrap 5 y Font Awesome 4. Carga también el JavaScript de
 Bootstrap 5 después de cargar la versión completa de jQuery 4. El plugin usa AJAX para
 cargar las plantillas y la integración de Bootstrap con `window.jQuery`.
 
-Publica los HTML de `node_modules/jquery-form-creator/resources/templates/`
-en una ruta accesible desde el navegador, por ejemplo `/form-templates/`.
+Copia la carpeta `node_modules/jquery-form-creator/resources/` al directorio
+público de tu proyecto. Usa `templatesFolder` para indicar la ruta a los HTML
+e `imagesFolder` para indicar la ruta a las imágenes del selector.
 
 ```js
 import registerFormCreator from 'jquery-form-creator';
 
 function initFormCreator($) {
     registerFormCreator($);
-    return $('.jfc-container').epform({ templatesFolder: '/form-templates/' });
+    const fields = JSON.parse(localStorage.getItem('form-fields') ?? '[]');
+    return $('.jfc-container').jqueryFormCreator({
+        templatesFolder: '/resources/templates/',
+        imagesFolder: '/resources/images/',
+        fields,
+    });
 }
 
 // Ejecutar después de cargar jQuery y Bootstrap y de que el DOM esté listo.
-initFormCreator(window.jQuery);
+const creator = initFormCreator(window.jQuery);
 ```
 
 Si cargas `dist/jquery-form-creator.browser.js` con una etiqueta `<script>`
-después de jQuery y Bootstrap, `epform` se registra automáticamente.
+después de jQuery y Bootstrap, `jqueryFormCreator` se registra automáticamente.
+
+Para guardar los campos y recuperarlos en la siguiente recarga:
+
+```js
+localStorage.setItem('form-fields', JSON.stringify(creator.getFields()));
+```
+
+Si la API devuelve un arreglo de campos, puedes cargarlo después de inicializar
+el componente. `setFields` reemplaza la lista actual. Usa `setFields([])` para
+vaciarla.
+
+```js
+const response = await fetch('/api/form-fields');
+if (!response.ok) throw new Error('No se pudieron cargar los campos');
+creator.setFields(await response.json());
+```
 
 ## Compilar TypeScript
 

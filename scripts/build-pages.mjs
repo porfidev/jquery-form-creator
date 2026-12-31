@@ -9,6 +9,7 @@ const files = {
   'index.html': 'index.html',
   'dist/jquery-form-creator.browser.js': 'assets/jquery-form-creator.js',
   'resources/templates': 'resources/templates',
+  'resources/images': 'resources/images',
   'node_modules/jquery/dist/jquery.min.js': 'assets/jquery/jquery.min.js',
   'node_modules/bootstrap/dist': 'assets/bootstrap',
   'node_modules/font-awesome/css/font-awesome.min.css':
