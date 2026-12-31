@@ -1,25 +1,51 @@
 {
   "name": "jquery-form-creator",
   "version": "1.0.2",
-  "description": "",
-  "main": "jquery-form-creator.js",
+  "description": "A jQuery plugin for building and editing forms with Bootstrap 5.",
+  "type": "module",
+  "main": "dist/jquery-form-creator.js",
+  "types": "dist/jquery-form-creator.d.ts",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "tsc && esbuild scripts/browser.ts --bundle --format=iife --platform=browser --target=es2019 --outfile=dist/jquery-form-creator.browser.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write \"*.{ts,mjs}\" \"scripts/**/*.{ts,mjs}\"",
+    "format:check": "prettier --check \"*.{ts,mjs}\" \"scripts/**/*.{ts,mjs}\"",
+    "prepack": "npm run build",
+    "build:pages": "npm run build && node scripts/build-pages.mjs",
+    "dev": "npm run build:pages && node scripts/dev.mjs"
   },
-  "author": "Porfirio Chavez <elporfirio@gmail.com> (http://elporfirio.com)",
+  "files": [
+    "dist",
+    "resources/templates"
+  ],
+  "author": "Porfirio Chávez <hola@porfi.dev> (https://porfi.dev)",
   "license": "ISC",
   "keywords": [
     "jquery-plugin",
     "jquery",
     "form"
   ],
+  "peerDependencies": {
+    "bootstrap": "^5.3.9",
+    "jquery": "^4.1.0"
+  },
   "dependencies": {
-    "bootstrap": "^3.3.7",
-    "font-awesome": "^4.7.0",
-    "jquery": "^3.1.1"
+    "@types/jquery": "^4.0.1",
+    "font-awesome": "^4.7.0"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/elporfirio/jquery-form-creator"
+    "url": "git+https://github.com/porfidev/jquery-form-creator.git"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.79.0"
   }
 }

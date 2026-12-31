@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Title</title>
-    <link href="../node_modules/bootstrap/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../node_modules/bootstrap/dist/css/bootstrap-theme.min.css" rel="stylesheet">
-    <link href="../node_modules/font-awesome/css/font-awesome.min.css" rel="stylesheet">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>jQuery Form Creator Demo</title>
+    <link href="./assets/bootstrap/css/bootstrap.min.css" rel="stylesheet">
+    <link href="./assets/font-awesome/css/font-awesome.min.css" rel="stylesheet">
 </head>
 <body>
 <div class="container">
@@ -19,13 +19,14 @@
     </div>
 </div>
 
-<script src="../node_modules/jquery/dist/jquery.min.js"></script>
-<script src="../node_modules/bootstrap/dist/js/bootstrap.min.js"></script>
-<script src="../jquery-form-creator.js"></script>
+<script src="./assets/jquery/jquery.min.js"></script>
+<script src="./assets/bootstrap/js/bootstrap.bundle.min.js"></script>
+<script src="./assets/jquery-form-creator.js"></script>
 <script>
     var jfc;
     $(document).ready(function(){
-        jfc = $('.jfc-container').epform({
+        jfc = $('.jfc-container').jqueryFormCreator({
+            templatesFolder: './resources/templates/',
             onAfterFormRender: fixGigSelect,
             //(optional for Edit) fields: [{"form":[{"field":"fieldname","value":"asdasd"},{"field":"required","value":true},{"field":"textlabel","value":"aasdasd"},{"field":"options","value":["aaaa","ssss","dddd"]}],"type":"option-list","_id":1487878825278}]
         });
