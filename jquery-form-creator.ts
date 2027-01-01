@@ -40,7 +40,7 @@ export interface FormCreator {
 
 type Modal = JQuery & {
   modal(
-    action: 'show' | 'hide' | { keyboard: boolean; backdrop: 'static' },
+    action: 'show' | 'hide' | 'handleUpdate' | { keyboard: boolean; backdrop: 'static' },
   ): Modal;
 };
 
@@ -89,6 +89,8 @@ export default function register($: JQueryStatic): void {
     const ready = $.Deferred<void>();
     let loadingModal = false;
     let fieldTemplateRequest: JQuery.jqXHR | undefined;
+    let previewTemplateRequest: JQuery.jqXHR | undefined;
+    let formPreviewModal: Modal | undefined;
 
     //public methods
     /**
@@ -140,9 +142,7 @@ export default function register($: JQueryStatic): void {
       return self.element ?? null;
     };
 
-    self.removeFieldsForm = function () {
-      self.divModal?.find('.form-field-configure').html('');
-    };
+    self.removeFieldsForm = resetFieldConfiguration;
 
     function openConfigurationModal(prepare?: () => void) {
       ready.done(function () {
@@ -167,18 +167,37 @@ export default function register($: JQueryStatic): void {
       );
       const imagesUrl = new URL(self.imagesFolder, document.baseURI);
 
-      $.get(templateUrl.href)
+      const previewRequest = loadPreviewTemplate().then(
+        (template: string) => template,
+        () => '',
+      );
+
+      $.when($.get(templateUrl.href), previewRequest)
         .always(() => {
           loadingModal = false;
         })
-        .done((result: string) => {
+        .done(([result], previewTemplate) => {
           const modal = $(result).filter('.modal') as Modal;
           modal
             .find<HTMLImageElement>('img[data-jfc-image]')
             .each(function () {
               this.src = new URL(this.dataset.jfcImage!, imagesUrl).href;
             });
-          modal.on('click.formCreator', '.save-changes', saveChanges);
+          const preview = $(previewTemplate).filter('.jfc-preview');
+          if (preview.length) {
+            modal.find('.form-field-configure')
+              .wrap('<div class="row g-4">')
+              .addClass('col-lg-7')
+              .after(preview);
+          }
+          modal
+            .on('click.formCreator', '.save-changes', saveChanges)
+            .on('click.formCreator', '.jfc-show-preview', showPreview)
+            .on('click.formCreator', '.cancel-changes', cancelChanges)
+            .on('click.formCreator', '.select-type-field', function () {
+              renderFieldConfigurationTemplate($(this).data('type'));
+            })
+            .on('hide.bs.modal', resetFieldConfiguration);
           modal.appendTo(self.element);
           self.divModal = modal.modal({
             keyboard: false,
@@ -186,6 +205,40 @@ export default function register($: JQueryStatic): void {
           });
           onReady(self.divModal);
         });
+    }
+
+    function loadPreviewTemplate() {
+      if (!previewTemplateRequest) {
+        const url = new URL(
+          self.templatesFolder + 'field-preview-template.html',
+          document.baseURI,
+        );
+        previewTemplateRequest = $.get(url.href);
+        previewTemplateRequest.fail(() => {
+          previewTemplateRequest = undefined;
+        });
+      }
+      return previewTemplateRequest;
+    }
+
+    function openFormPreview() {
+      loadPreviewTemplate().done((template: string) => {
+        const markup = $(template);
+        if (!formPreviewModal) {
+          formPreviewModal = markup.filter('.jfc-form-preview-modal') as Modal;
+          formPreviewModal.appendTo(self.element);
+        }
+
+        const templates = markup.filter('.jfc-preview').find<HTMLTemplateElement>(
+          'template[data-preview-type]',
+        );
+        const fields = formPreviewModal.find('.jfc-form-preview-fields').empty();
+        formPreviewModal.find('.jfc-form-preview-empty').prop('hidden', self.fields.length > 0);
+        for (const field of self.fields) {
+          fields.append($('<div>').append(renderFieldPreview(field, templates)));
+        }
+        formPreviewModal.modal('show');
+      });
     }
 
     function _renderFields() {
@@ -213,14 +266,13 @@ export default function register($: JQueryStatic): void {
     function openFieldTypeSelector() {
       openConfigurationModal(function () {
         resetFieldConfiguration();
-        showSelectFieldType();
         self.element.trigger('showing-type-field');
       });
     }
 
     function editField(id: number) {
       openConfigurationModal(function () {
-        self.tempOptions = [];
+        resetFieldConfiguration();
         self.currentFieldToEdit = getFieldconfiguration(id);
         if (!self.currentFieldToEdit) return;
         self.currentFieldType = self.currentFieldToEdit.type;
@@ -233,24 +285,17 @@ export default function register($: JQueryStatic): void {
      * Agrega los eventos a los botones principales de agregar y guardar
      **/
     function _setListeners() {
+      const previewButtonSelector = '.jfc-main-actions .preview-form-button';
+      self.element
+        .off('click.formCreator', previewButtonSelector)
+        .on('click.formCreator', previewButtonSelector, openFormPreview);
+
       const addButtonSelector = '.jfc-main-actions .add-field-button';
       self.element.off('click.formCreator', addButtonSelector);
       self.element.on('click.formCreator', addButtonSelector, function (e) {
           e.preventDefault();
           e.stopPropagation();
           openFieldTypeSelector();
-        });
-
-        /** Acciones al mostrarse el cuadro de selección de tipo de campo **/
-        self.element.on('showing-type-field', function () {
-          self.divModal?.off('click.select-type-field');
-          self.divModal?.on(
-            'click.select-type-field',
-            '.select-type-field',
-            function () {
-              renderFieldConfigurationTemplate($(this).data('type'));
-            },
-          );
         });
 
         self.element
@@ -322,38 +367,38 @@ export default function register($: JQueryStatic): void {
     }
 
     function fillFieldConfiguration() {
-      $.each(self.currentFieldToEdit?.form ?? [], function (_, element) {
-        if (element.field == 'required' && element.value.toString() == 'true') {
-          $('[name="' + element.field + '"]').prop('checked', true);
-        } else if (element.field == 'options' && Array.isArray(element.value)) {
-          element.value.forEach(function (optval) {
-            self.tempOptions.push(optval);
+      const configuration = self.divModal?.find('.form-field-configure');
+      if (!configuration) return;
 
-            const row = $('<tr>');
-            row.append($('<td>').text(optval));
-            row.append(
-              '<td><button class="btn btn-danger btn-remove-option"><i class="fa fa-remove"></i> remove</button></td>',
-            );
-            self.element.find('.option-table tbody').append(row);
-          });
-        } else {
-          $('[name="' + element.field + '"]').val(
-            typeof element.value === 'boolean'
-              ? String(element.value)
-              : element.value,
-          );
+      for (const { field, value } of self.currentFieldToEdit?.form ?? []) {
+        if (field === 'options' && Array.isArray(value)) {
+          value.forEach((option) => appendDraftOption(configuration, option));
+          continue;
         }
-      });
+        const control = configuration.find<HTMLInputElement>('input, select, textarea')
+          .filter((_, input) => input.name === field);
+        if (field === 'required') {
+          control.prop('checked', String(value) === 'true');
+        } else {
+          control.val(typeof value === 'boolean' ? String(value) : value);
+        }
+      }
     }
 
-    /**
-     * Show type field selection screen
-     */
-    function showSelectFieldType() {
-      self.element.find('.select-form-field-type').stop(true, true).show();
-      self.element.find('.form-field-configure').stop(true, true).empty().hide();
-      self.element.find('.cancel-changes').off().on('click', cancelChanges);
-      self.divModal?.find('.save-changes').hide();
+    function appendDraftOption(configuration: JQuery, value: string) {
+      self.tempOptions.push(value);
+      configuration.find('.option-table tbody').append(
+        $('<tr>').append(
+          $('<td>').text(value),
+          $('<td>').append(
+            $('<button type="button" class="btn btn-danger btn-remove-option">')
+              .append(
+                $('<i class="fa fa-remove" aria-hidden="true">'),
+                document.createTextNode(' remove'),
+              ),
+          ),
+        ),
+      );
     }
 
     /**
@@ -362,6 +407,12 @@ export default function register($: JQueryStatic): void {
     function showFieldConfiguration() {
       self.element.find('.select-form-field-type').slideUp();
       self.element.find('.form-field-configure').slideDown();
+      const preview = self.divModal?.find('.jfc-preview');
+      if (preview?.length) {
+        self.divModal?.find('.modal-dialog').addClass('modal-xl');
+        preview.prop('hidden', false);
+      }
+      self.divModal?.modal('handleUpdate');
     }
 
     function getFieldconfiguration(fieldId: number) {
@@ -382,6 +433,12 @@ export default function register($: JQueryStatic): void {
       self.tempOptions = [];
       self.currentFieldType = null;
       self.currentFieldToEdit = null;
+      self.divModal?.find('.jfc-preview').prop('hidden', true);
+      self.divModal?.find('.jfc-preview-content').empty();
+      self.divModal?.find('.modal-dialog').removeClass('modal-xl');
+      self.divModal?.find('.save-changes').hide();
+      self.divModal?.find('.select-form-field-type').stop(true, true).show();
+      self.divModal?.find('.form-field-configure').stop(true, true).empty().hide();
     }
 
     function cancelChanges() {
@@ -413,47 +470,114 @@ export default function register($: JQueryStatic): void {
       });
     }
 
-    function applyFieldRules(
-      type: string,
-      properties: FieldProperty[],
-    ): string | undefined {
-      switch (type) {
-        case 'option-list':
-        case 'check-list': {
-          const options = self.tempOptions.filter((option) => option.trim());
-          if (options.length === 0) {
-            return 'Add at least one option before saving.';
-          }
-          properties.push({ field: 'options', value: options });
-          break;
-        }
-      }
-      return undefined;
-    }
-
-    function saveChanges(e: JQuery.TriggeredEvent) {
-      e.preventDefault();
-      e.stopPropagation();
-
+    function readDraft(): { field: Field; form: HTMLFormElement } | undefined {
       const type = self.currentFieldType;
       const form = self.divModal
         ?.find<HTMLFormElement>('.form-field-configure form')
         .get(0);
       if (!type || !form) return;
 
+      const properties = collectFieldProperties(form);
+      if (type === 'option-list' || type === 'check-list') {
+        const options = self.tempOptions.filter((option) => option.trim());
+        properties.push({ field: 'options', value: options });
+      }
+      return { field: { type, form: properties }, form };
+    }
+
+    function showPreview() {
+      const draft = readDraft();
+      if (!draft) return;
+      const panel = self.divModal?.find('.jfc-preview');
+      if (!panel) return;
+      const templates = panel.find<HTMLTemplateElement>('template[data-preview-type]');
+      panel.find('.jfc-preview-content')
+        .empty()
+        .append(renderFieldPreview(draft.field, templates));
+      self.divModal?.modal('handleUpdate');
+    }
+
+    function renderFieldPreview(
+      { type, form }: Field,
+      templates: JQuery<HTMLTemplateElement>,
+    ): JQuery {
+      const template = templates.filter((_, item) => item.dataset.previewType === type).get(0)
+        ?? templates.filter('[data-preview-type="text"]').get(0);
+      if (!template) return $();
+
+      const preview = $(template.content.firstElementChild as HTMLElement).clone();
+      const textLabel = getFieldValue('textlabel', form);
+      const label = textLabel || getFieldValue('fieldname', form) || 'Field label';
+      const required = getFieldValue('required', form) === 'true';
+      const caption = required ? label + ' *' : label;
+      preview.find('[data-preview-label]')
+        .addBack('[data-preview-label]')
+        .text(type === 'button' ? textLabel || 'Submit' : caption);
+
+      const draftOptions = form.find(({ field }) => field === 'options')?.value;
+      const options = Array.isArray(draftOptions) ? draftOptions : [];
+
+      switch (type) {
+        case 'text':
+          preview.find('textarea').prop('required', required);
+          break;
+        case 'input-data': {
+          const fieldType = getFieldValue('fieldtype', form);
+          const validation = getFieldValue('typevalidation', form);
+          const inputType = fieldType === 'password' ? 'password' :
+            validation === 'email' || validation === 'number' ? validation : 'text';
+          const input = preview.find('input')
+            .attr({
+              type: inputType,
+              placeholder: getFieldValue('textplaceholder', form),
+            })
+            .prop('required', required);
+          const pattern = getFieldValue('regularexpression', form);
+          if (validation === 'custom' && pattern) input.attr('pattern', pattern);
+          break;
+        }
+        case 'option-list': {
+          const select = preview.find('select').prop('required', required);
+          if (!options.length) select.find('option').text('No options added');
+          options.forEach((option) => select.append(new Option(option, option)));
+          break;
+        }
+        case 'check-list': {
+          const optionTemplate = templates.filter('[data-preview-type="check-list-option"]').get(0);
+          if (!optionTemplate || !options.length) break;
+
+          preview.find('[data-preview-empty]').remove();
+          for (const option of options) {
+            const row = $(optionTemplate.content.firstElementChild as HTMLElement).clone();
+            row.find('input').val(option);
+            row.find('.form-check-label').text(option);
+            preview.append(row);
+          }
+          break;
+        }
+      }
+      return preview;
+    }
+
+    function saveChanges(e: JQuery.TriggeredEvent) {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const draft = readDraft();
+      if (!draft) return;
+
+      const { field: changesToSubmit, form } = draft;
       $(form).children('.jfc-configuration-error').remove();
       if (!form.reportValidity()) return;
 
-      const properties = collectFieldProperties(form);
-      const error = applyFieldRules(type, properties);
-      if (error) {
+      const options = changesToSubmit.form.find(({ field }) => field === 'options');
+      if (options && Array.isArray(options.value) && options.value.length === 0) {
         $('<div class="alert alert-danger jfc-configuration-error" role="alert">')
-          .text(error)
+          .text('Add at least one option before saving.')
           .prependTo(form);
         return;
       }
 
-      const changesToSubmit: Field = { type, form: properties };
       self.tempOptions = [];
 
       if (self.currentFieldToEdit != null) {
@@ -566,23 +690,14 @@ export default function register($: JQueryStatic): void {
               validation.prop('disabled', this.value === 'password').triggerHandler('change');
             });
           } else if (type == 'option-list' || type == 'check-list') {
-            self.element
-              .find('.option-table')
-              .on('click', '.btn-remove-option', function (e) {
-                e.preventDefault();
-                e.stopPropagation();
+            configuration.find('.option-table').on('click', '.btn-remove-option', function (e) {
+              e.preventDefault();
+              e.stopPropagation();
 
-                const parentTR = $(this).parents('tr');
-                self.tempOptions = $.grep(self.tempOptions, function (element) {
-                  //TODO: improve delete by ID
-                  const currentValue = parentTR.find('td').first().text();
-                  return element != currentValue;
-                });
-
-                //Remove from view
-                ////console.info(self.tempOptions);
-                parentTR.remove();
-              });
+              const row = $(this).closest('tr');
+              self.tempOptions.splice(row.index(), 1);
+              row.remove();
+            });
 
             configuration.find('.add-option').on('click', function () {
               const currentInput = $(this)
@@ -591,30 +706,12 @@ export default function register($: JQueryStatic): void {
               const value = currentInput.get(0)?.value.trim() ?? '';
               if (!value) return;
 
-              self.tempOptions.push(value);
+              appendDraftOption(configuration, value);
               currentInput.val('');
               configuration.find('.jfc-configuration-error').remove();
-
-              const row = $('<tr>').append(
-                $('<td>').text(value),
-                $('<td>').append(
-                  $('<button type="button" class="btn btn-danger btn-remove-option">')
-                    .append(
-                      $('<i class="fa fa-remove" aria-hidden="true">'),
-                      document.createTextNode(' remove'),
-                    ),
-                ),
-              );
-              configuration.find('.option-table tbody').append(row);
             });
-          } else if (type == 'text') {
-            //TODO: check special situations
-          } else if (type == 'button') {
-            //TODO: check special situations
-            console.log('Button clicked');
           }
           self.divModal?.find('.save-changes').show();
-          self.element.find('.cancel-changes').off().on('click', cancelChanges);
 
           //WHEN DONE
           self.element.trigger('form-rendered');

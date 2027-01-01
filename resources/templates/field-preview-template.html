@@ -1,0 +1,58 @@
+<aside class="col-lg-5 jfc-preview" aria-label="Component preview" hidden>
+    <div class="border rounded p-3">
+        <h5 class="mb-3">Component preview</h5>
+        <button type="button" class="btn btn-outline-primary jfc-show-preview">Visualize</button>
+        <div class="mt-3 text-break jfc-preview-content" aria-live="polite"></div>
+    </div>
+
+    <template data-preview-type="input-data">
+        <label class="d-block">
+            <span data-preview-label></span>
+            <input class="form-control">
+        </label>
+    </template>
+    <template data-preview-type="option-list">
+        <label class="d-block">
+            <span data-preview-label></span>
+            <select class="form-select">
+                <option value="">Select an option</option>
+            </select>
+        </label>
+    </template>
+    <template data-preview-type="check-list">
+        <fieldset>
+            <legend class="fs-6" data-preview-label></legend>
+            <p class="text-body-secondary mb-0" data-preview-empty>No options added</p>
+        </fieldset>
+    </template>
+    <template data-preview-type="check-list-option">
+        <label class="form-check">
+            <input type="checkbox" class="form-check-input">
+            <span class="form-check-label"></span>
+        </label>
+    </template>
+    <template data-preview-type="text">
+        <label class="d-block">
+            <span data-preview-label></span>
+            <textarea class="form-control" rows="3"></textarea>
+        </label>
+    </template>
+    <template data-preview-type="button">
+        <button type="button" class="btn btn-primary" data-preview-label></button>
+    </template>
+</aside>
+
+<div class="modal fade jfc-form-preview-modal" tabindex="-1" aria-label="Form preview">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title">Form preview</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-body-secondary mb-0 jfc-form-preview-empty" hidden>No fields to preview.</p>
+                <div class="d-flex flex-column gap-3 jfc-form-preview-fields"></div>
+            </div>
+        </div>
+    </div>
+</div>
